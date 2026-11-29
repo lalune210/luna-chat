@@ -1,0 +1,9 @@
+# Cloudflare Worker สำหรับซิงค์ (ยังไม่ได้ deploy — ทำตาม README)
+name = "luna-chat-sync"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "luna-chat-sync"
+database_id = "REPLACE_WITH_YOUR_D1_ID"

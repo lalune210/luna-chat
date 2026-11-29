@@ -1,0 +1,19 @@
+{
+  "name": "luna-chat-sync",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "เซิร์ฟเวอร์ซิงค์ (เข้ารหัสฝั่งไคลเอนต์) สำหรับ Luna Chat — รันบน Node หรือ Cloudflare Workers + D1",
+  "scripts": {
+    "start": "node src/node.ts",
+    "dev": "node --watch src/node.ts",
+    "test": "node test/sync.test.ts",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
+  },
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "@hono/node-server": "^1.14.0",
+    "hono": "^4.7.0"
+  }
+}
