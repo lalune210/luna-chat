@@ -6,7 +6,7 @@ import { Markdown } from '../components/Markdown'
 import { go } from '../lib/router'
 import { useStream, sendMessage, stopStream, regenerate } from '../lib/chatEngine'
 import { summarizeChat } from '../lib/summarize'
-import { useSettings, isMock } from '../lib/settings'
+import { useSettings } from '../lib/settings'
 import { fmtDateTime, fmtTime } from '../lib/format'
 import { toast } from '../components/Toast'
 import { NoteCard } from './NotesView'
@@ -172,11 +172,6 @@ export function ChatView({ chatId }: { chatId: string }) {
         </div>
 
         <footer className="composer">
-          {isMock(settings) && (
-            <div className="demo-hint">
-              โหมดสาธิต — <a href="#/settings">ตั้งค่า AI</a> เพื่อคุยกับ AI จริง
-            </div>
-          )}
           <div className="composer-row">
             <textarea
               ref={taRef}

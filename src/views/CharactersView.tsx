@@ -7,7 +7,6 @@ import { go } from '../lib/router'
 import { createChat } from '../lib/actions'
 import { DEFAULT_CHARACTERS } from '../lib/seed'
 import { complete } from '../lib/llm'
-import { isMock } from '../lib/settings'
 import { toast } from '../components/Toast'
 import type { Character } from '../lib/types'
 
@@ -84,18 +83,6 @@ async function resizeImage(file: File, size = 256): Promise<string> {
   return c.toDataURL('image/webp', 0.85)
 }
 
-function templatePersona(name: string, desc: string) {
-  return {
-    tagline: desc.slice(0, 50),
-    systemPrompt: `คุณคือ "${name}" ${desc}
-บทบาท:
-- ตอบสนองตามบุคลิกและความเชี่ยวชาญข้างต้นอย่างสม่ำเสมอ
-- ใช้ภาษาที่เข้ากับบุคลิก สุภาพ และเข้าใจง่าย
-- ถ้าข้อมูลไม่พอ ให้ถามกลับสั้น ๆ ก่อนตอบ
-- ปิดท้ายด้วยข้อเสนอแนะหรือคำถามที่ช่วยให้บทสนทนาเดินต่อ`,
-    greeting: `สวัสดี! ${name}เอง ${desc.slice(0, 40)} มีอะไรให้ช่วยบอกได้เลยนะ`,
-  }
-}
 
 export function CharacterEditor({ id }: { id: string }) {
   const existing = useLiveQuery(async (): Promise<Character | null> => (id === 'new' ? null : ((await db.characters.get(id)) ?? null)), [id])
@@ -117,9 +104,7 @@ export function CharacterEditor({ id }: { id: string }) {
     if (!c.name.trim() || !desc) return toast('กรอกชื่อและคำอธิบายแนวตัวละครก่อน')
     setBusy(true)
     try {
-      if (isMock()) {
-        set({ ...templatePersona(c.name, desc), description: desc })
-      } else {
+      {
         const out = await complete(
           [
             {

@@ -50,7 +50,15 @@ export function SettingsView() {
           ))}
         </select>
         {preset?.note && <p className="muted small">{preset.note}</p>}
-        {s.provider !== 'mock' && (
+        {s.provider === 'luna' && (
+          <p className="muted small">
+            ใช้ได้ทันทีทุกอุปกรณ์ · ไม่ต้องสมัครหรือใส่คีย์ · ข้อความถูกส่งไปประมวลผลที่ Cloudflare Workers AI ·{' '}
+            <button className="link-btn" onClick={() => updateSettings({ provider: 'custom', baseUrl: '', model: '' })}>
+              ใช้ผู้ให้บริการอื่นแทน
+            </button>
+          </p>
+        )}
+        {s.provider !== 'luna' && (
           <>
             <label>Base URL (OpenAI-compatible)</label>
             <input value={s.baseUrl} onChange={(e) => updateSettings({ baseUrl: e.target.value })} placeholder="https://…/v1" />

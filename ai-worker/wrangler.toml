@@ -1,0 +1,11 @@
+# Luna Chat AI — Cloudflare Worker + Workers AI (แผนฟรี)
+name = "luna-chat-ai"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[ai]
+binding = "AI"
+
+[vars]
+CHAT_MODEL = "@cf/aisingapore/gemma-sea-lion-v4-27b-it"
+SUMMARY_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast"

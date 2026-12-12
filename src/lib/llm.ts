@@ -1,6 +1,5 @@
-import { getSettings, isMock, type Settings } from './settings'
+import { getSettings, isLunaAI, type Settings } from './settings'
 import type { Character, Message, Note } from './types'
-import { detectLanguages, langLabel } from './lang'
 
 export interface ChatMsg {
   role: 'system' | 'user' | 'assistant'
@@ -43,25 +42,52 @@ function headers(s: Settings): Record<string, string> {
   return h
 }
 
+/** ข้อผิดพลาดที่แสดงข้อความภาษาไทยที่อ่านเข้าใจได้ */
+async function httpError(res: Response): Promise<Error> {
+  const text = await res.text().catch(() => '')
+  let msg = ''
+  try {
+    const j = JSON.parse(text)
+    msg = j?.error?.message ?? (typeof j?.error === 'string' ? j.error : '')
+  } catch {
+    /* ไม่ใช่ JSON */
+  }
+  if (!msg) {
+    if (res.status === 401 || res.status === 403) msg = 'API key ไม่ถูกต้องหรือไม่มีสิทธิ์ ตรวจสอบในหน้า “ตั้งค่า”'
+    else if (res.status === 429) msg = 'เรียกใช้ AI บ่อยเกินไปหรือเครดิตหมด กรุณารอสักครู่แล้วลองใหม่'
+    else if (res.status >= 500) msg = 'เซิร์ฟเวอร์ AI ขัดข้องชั่วคราว กรุณาลองใหม่'
+    else msg = text.slice(0, 200)
+  }
+  return new Error(`AI ตอบกลับผิดพลาด (${res.status}) ${msg}`.trim())
+}
+
+function friendlyNetworkError(e: unknown): Error {
+  if (e instanceof TypeError || (e instanceof Error && /fetch|network|load failed/i.test(e.message))) {
+    return new Error(navigator.onLine ? 'เชื่อมต่อ AI ไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตหรือการตั้งค่า AI' : 'ออฟไลน์อยู่ — ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อคุยกับ AI (ยังดูแชทและบันทึกเดิมได้)')
+  }
+  return e instanceof Error ? e : new Error(String(e))
+}
+
+function lunaExtras(s: Settings, task?: 'summary') {
+  return isLunaAI(s) && task ? { luna_task: task } : {}
+}
+
 export async function streamChat(
   messages: ChatMsg[],
   onDelta: (text: string) => void,
   signal?: AbortSignal,
-  opts: { character?: Character } = {},
 ): Promise<string> {
   const s = getSettings()
-  if (isMock(s)) return mockStream(messages, onDelta, signal, opts.character)
 
   const res = await fetch(endpoint(s), {
     method: 'POST',
     headers: headers(s),
     body: JSON.stringify({ model: s.model, messages, temperature: s.temperature, stream: true }),
     signal,
+  }).catch((e) => {
+    throw friendlyNetworkError(e)
   })
-  if (!res.ok || !res.body) {
-    const text = await res.text().catch(() => '')
-    throw new Error(`AI ตอบกลับผิดพลาด (${res.status}) ${text.slice(0, 300)}`)
-  }
+  if (!res.ok || !res.body) throw await httpError(res)
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
@@ -92,69 +118,32 @@ export async function streamChat(
   return full
 }
 
-export async function complete(messages: ChatMsg[], opts: { json?: boolean; model?: string } = {}): Promise<string> {
+export async function complete(messages: ChatMsg[], opts: { json?: boolean; model?: string; task?: 'summary' } = {}): Promise<string> {
   const s = getSettings()
   const body: Record<string, unknown> = {
     model: opts.model || s.summaryModel || s.model,
     messages,
     temperature: 0.3,
+    ...lunaExtras(s, opts.task),
   }
   if (opts.json) body.response_format = { type: 'json_object' }
-  let res = await fetch(endpoint(s), { method: 'POST', headers: headers(s), body: JSON.stringify(body) })
-  if (!res.ok && opts.json) {
+  const post = () =>
+    fetch(endpoint(s), { method: 'POST', headers: headers(s), body: JSON.stringify(body) }).catch((e) => {
+      throw friendlyNetworkError(e)
+    })
+  let res = await post()
+  if (!res.ok && opts.json && res.status !== 429) {
     // บางผู้ให้บริการไม่รองรับ response_format ลองใหม่โดยไม่ใส่
     delete body.response_format
-    res = await fetch(endpoint(s), { method: 'POST', headers: headers(s), body: JSON.stringify(body) })
+    res = await post()
   }
-  if (!res.ok) throw new Error(`AI ตอบกลับผิดพลาด (${res.status})`)
+  if (!res.ok) throw await httpError(res)
   const j = await res.json()
   return j.choices?.[0]?.message?.content ?? ''
 }
 
 export async function testConnection(): Promise<string> {
   const s = getSettings()
-  if (isMock(s)) return 'โหมดสาธิตพร้อมใช้งาน'
   const out = await complete([{ role: 'user', content: 'ตอบสั้น ๆ ว่า "เชื่อมต่อสำเร็จ"' }], { model: s.model })
   return out.trim() || 'เชื่อมต่อสำเร็จ (ไม่มีข้อความตอบกลับ)'
-}
-
-// ---------------- โหมดสาธิต ----------------
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-async function mockStream(messages: ChatMsg[], onDelta: (t: string) => void, signal?: AbortSignal, character?: Character) {
-  const last = [...messages].reverse().find((m) => m.role === 'user')?.content ?? ''
-  const text = mockReply(character?.id ?? 'custom', last, character?.name ?? 'ผู้ช่วย')
-  let out = ''
-  const tokens = text.match(/[\s\S]{1,3}/g) ?? []
-  for (const tk of tokens) {
-    if (signal?.aborted) break
-    out += tk
-    onDelta(out)
-    await sleep(12)
-  }
-  return out
-}
-
-function foreignBlock(user: string) {
-  const langs = detectLanguages(user).filter((l) => l !== 'th')
-  if (!langs.length) return ''
-  return `\n\n**คำอ่านและคำแปล** (ตัวอย่างโหมดสาธิต — ภาษาที่พบ: ${langs.map(langLabel).join(', ')})\n\n| ต้นฉบับ | คำอ่าน | คำแปลไทย |\n|---|---|---|\n| 你好 | nǐ hǎo (หนี่ ห่าว) | สวัสดี |\n\n> เมื่อเชื่อมต่อ AI จริง ระบบจะแสดงคำอ่านและคำแปลของข้อความที่คุณพิมพ์`
-}
-
-function mockReply(id: string, user: string, name: string): string {
-  const topic = user.length > 60 ? user.slice(0, 60) + '…' : user
-  const fb = foreignBlock(user)
-  switch (id) {
-    case 'loon':
-      return `เข้าใจโจทย์แล้วครับ: **“${topic}”**\n\n### ขั้นตอนที่แนะนำ\n1. **กำหนดเป้าหมายให้ชัด** — ระบุว่าผลลัพธ์ที่ต้องการคืออะไร วัดผลอย่างไร (เพื่อให้ตัดสินใจได้ตรงจุด)\n2. **รวบรวมข้อมูลที่มี** — แยกข้อเท็จจริงออกจากความรู้สึก\n3. **เลือกทางที่ดีที่สุด 1–2 ทาง** — เทียบต้นทุน เวลา และความเสี่ยง\n4. **ลงมือทำขั้นแรกภายในวันนี้** — ทำสิ่งเล็กที่สุดที่ทำได้ทันที\n\n**สรุปสั้น:** เริ่มจากเป้าหมายที่วัดได้ แล้วค่อยเลือกวิธีครับ${fb}\n\n_(โหมดสาธิต — ตั้งค่า AI ได้ที่หน้า “ตั้งค่า”)_`
-    case 'luna':
-      return `ลูน่าฟังอยู่นะคะ 💜 เรื่อง **“${topic}”** ฟังดูเป็นสิ่งที่สำคัญกับคุณมากเลย ความรู้สึกที่เกิดขึ้นเป็นเรื่องปกติค่ะ\n\n**มุมมองด้านจิตใจ**\n- ลองถามตัวเองว่า ลึก ๆ แล้วเราต้องการอะไรจากสถานการณ์นี้ (การยอมรับ ความปลอดภัย หรือความเข้าใจ)\n\n**การวางตัวที่แนะนำ**\n- สื่อสารด้วยประโยคแบบ “ฉันรู้สึก… เมื่อ… เพราะ…” แทนการกล่าวโทษ\n- ตัวอย่าง: _“เรารู้สึกกังวลนิดหน่อยตอนที่… อยากคุยกันให้เข้าใจตรงกันนะ”_\n\nอยากเล่าเพิ่มไหมคะ ว่าอีกฝ่ายเป็นใครกับเรา?${fb}\n\n_(โหมดสาธิต)_`
-    case 'double':
-      return `ฮู้ ๆ มาวิเคราะห์ **“${topic}”** กัน 🦉\n\n### มุมมอง\n| มุม | ข้อสังเกต |\n|---|---|\n| ตัวคุณ | ได้อะไร เสียอะไร |\n| คนรอบข้าง | ใครได้รับผลกระทบบ้าง |\n| ระยะสั้น vs ระยะยาว | ผลอาจไม่เหมือนกัน |\n\n### ผลสะท้อน\n- ✅ ด้านบวก: โอกาสเติบโต / ได้เรียนรู้\n- ⚠️ ด้านลบ: ความเสี่ยงด้านเวลาและความสัมพันธ์\n\n### จุดที่ควรระวัง\n- สมมติฐานที่ยังไม่ได้ตรวจสอบ\n\n**ข้อสังเกต:** ไม่มีทางเลือกไหนสมบูรณ์ เลือกทางที่รับผลเสียได้มากที่สุด${fb}\n\n_(โหมดสาธิต)_`
-    case 'creator':
-      return `ไอเดียน่าสนใจมาก! ✨ **“${topic}”**\n\n**สิ่งที่รู้แล้ว:** หัวข้อหลักของไอเดีย\n**สิ่งที่ยังขาด:** เป้าหมาย กลุ่มผู้ใช้ ข้อจำกัด\n\nขอถามต่ออีกนิดนะ:\n1. ไอเดียนี้ทำเพื่อใคร? (ตัวเอง / ลูกค้า / ชุมชน)\n2. อยากให้ผลลัพธ์ออกมาเป็นแบบไหน? (แอป / สินค้า / เรื่องเล่า / กิจกรรม)\n3. มีงบหรือเวลาจำกัดแค่ไหน?\n\nตอบคร่าว ๆ ก็ได้ เดี๋ยวเราค่อย ๆ ขัดเกลากัน${fb}\n\n_(โหมดสาธิต)_`
-    default:
-      return `(${name}) รับทราบเรื่อง **“${topic}”** แล้ว นี่คือคำตอบตัวอย่างจากโหมดสาธิต เมื่อเชื่อมต่อ AI จริง ตัวละครนี้จะตอบตามบุคลิกที่คุณกำหนดไว้${fb}`
-  }
 }

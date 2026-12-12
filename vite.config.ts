@@ -36,7 +36,8 @@ export default defineConfig(({ command, isPreview }) => {
       },
     }),
   ],
-  build: { chunkSizeWarningLimit: 900 },
+  // รองรับ iPadOS 17 (Safari 17) และ Chrome บน Android 9 (Chrome 7x–1xx)
+  build: { chunkSizeWarningLimit: 900, target: ['es2019', 'safari14', 'chrome80'], cssTarget: ['safari13', 'chrome80'] },
   server: { host: true, port: 5173 },
   }
 })

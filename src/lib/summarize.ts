@@ -1,6 +1,6 @@
 import { db, now, uid, chatMessages } from './db'
 import { complete } from './llm'
-import { getSettings, isMock } from './settings'
+import { getSettings } from './settings'
 import { detectLanguages } from './lang'
 import type { Note, Message, Character, Chat } from './types'
 
@@ -37,19 +37,6 @@ function parseJSON(text: string): SummaryJSON {
   }
 }
 
-function mockSummary(msgs: Message[], chat: Chat, character: Character): SummaryJSON {
-  const userMsgs = msgs.filter((m) => m.role === 'user')
-  const first = userMsgs[0]?.content ?? chat.title
-  const clip = (s: string, n = 80) => (s.length > n ? s.slice(0, n) + '…' : s).replace(/\n/g, ' ')
-  return {
-    title: clip(first, 40),
-    topic: clip(first, 40),
-    summary: `คุยกับ${character.name} เรื่อง "${clip(first)}" รวม ${userMsgs.length} คำถาม ${character.name}ให้คำแนะนำตามแนวทาง: ${character.tagline}`,
-    keyPoints: userMsgs.slice(-5).map((m) => 'ผู้ใช้ถาม: ' + clip(m.content, 60)),
-    tags: [character.name, 'สาธิต'],
-  }
-}
-
 /**
  * สรุปแชทและบันทึกเป็นโน้ต
  * - auto: อัปเดตโน้ตสรุปหลักของแชท (1 แชท = 1 โน้ตอัตโนมัติ)
@@ -69,9 +56,7 @@ export async function summarizeChat(chatId: string, mode: 'auto' | 'manual' = 'a
     const prev = await getAutoNote(chatId)
 
     let data: SummaryJSON
-    if (isMock()) {
-      data = mockSummary(msgs, chat, character)
-    } else {
+    {
       const since = mode === 'auto' && prev ? msgs.slice(Math.max(0, (chat.summarizedCount ?? 0) - 2)) : msgs
       const prompt = `สรุปบทสนทนาต่อไปนี้เป็นภาษาไทย เพื่อเก็บเป็นบันทึกที่ค้นหาได้ภายหลัง
 ตอบเป็น JSON เท่านั้น รูปแบบ:
@@ -83,7 +68,7 @@ export async function summarizeChat(chatId: string, mode: 'auto' | 'manual' = 'a
           { role: 'system', content: prompt },
           { role: 'user', content: `ตัวละคร: ${character.name}\nหัวข้อแชท: ${chat.title}${prevText}\n\nบทสนทนา:\n${transcript(since, character)}` },
         ],
-        { json: true },
+        { json: true, task: 'summary' },
       )
       data = parseJSON(out)
     }
@@ -98,8 +83,8 @@ export async function summarizeChat(chatId: string, mode: 'auto' | 'manual' = 'a
       title: (data.title || chat.title).slice(0, 80),
       topic: data.topic || chat.title,
       summary: data.summary || '',
-      keyPoints: (data.keyPoints ?? []).filter(Boolean).slice(0, 12),
-      tags: Array.from(new Set((data.tags ?? []).map((tg) => tg.replace(/^#/, '').trim()).filter(Boolean))).slice(0, 8),
+      keyPoints: (Array.isArray(data.keyPoints) ? data.keyPoints : []).filter(Boolean).map(String).slice(0, 12),
+      tags: Array.from(new Set((Array.isArray(data.tags) ? data.tags : []).map((tg) => String(tg).replace(/^#/, '').trim()).filter(Boolean))).slice(0, 8),
       languages,
       messageCount: msgs.length,
       updatedAt: t,

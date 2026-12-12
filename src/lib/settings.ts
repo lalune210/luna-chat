@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react'
 
+/** Worker ของ Luna Chat บน Cloudflare (OpenAI-compatible) */
+export const LUNA_AI_URL = 'https://luna-chat-ai.clipboard-k7m2.workers.dev/v1'
+
 export interface ProviderPreset {
   id: string
   label: string
@@ -10,7 +13,14 @@ export interface ProviderPreset {
 }
 
 export const PROVIDERS: ProviderPreset[] = [
-  { id: 'mock', label: 'โหมดสาธิต (ไม่ใช้ AI จริง)', baseUrl: '', model: 'demo', needsKey: false, note: 'ตอบด้วยข้อความตัวอย่าง ใช้ทดลองหน้าตาแอปได้ทันที' },
+  {
+    id: 'luna',
+    label: '⚡ Luna AI ฟรี (พร้อมใช้งานทันที)',
+    baseUrl: LUNA_AI_URL,
+    model: 'luna-auto',
+    needsKey: false,
+    note: 'AI จริงฟรี ใช้ได้ทันทีไม่ต้องใส่ API key (Cloudflare Workers AI) · โมเดลถูกเลือกให้อัตโนมัติ · มีโควตาฟรีต่อวัน รีเซ็ต 07:00 น. เวลาไทย',
+  },
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', needsKey: true },
   { id: 'openrouter', label: 'OpenRouter (หลายโมเดล)', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini', needsKey: true },
   { id: 'xai', label: 'xAI (Grok)', baseUrl: 'https://api.x.ai/v1', model: 'grok-3-mini', needsKey: true },
@@ -43,10 +53,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  provider: 'mock',
-  baseUrl: '',
+  provider: 'luna',
+  baseUrl: LUNA_AI_URL,
   apiKey: '',
-  model: 'demo',
+  model: 'luna-auto',
   summaryModel: '',
   temperature: 0.7,
   contextMessages: 30,
@@ -71,9 +81,19 @@ function load(): Settings {
     const raw = localStorage.getItem(KEY)
     if (raw) {
       const saved = JSON.parse(raw)
+      // ย้ายจากโหมดสาธิตเดิม หรือยังไม่เคยตั้งค่า → ใช้ Luna AI ฟรี
+      if (!saved.provider || saved.provider === 'mock' || saved.provider === 'demo' || (saved.provider !== 'custom' && !saved.baseUrl)) {
+        saved.provider = 'luna'
+        saved.baseUrl = LUNA_AI_URL
+        saved.model = 'luna-auto'
+        saved.apiKey = ''
+      }
       // ผู้ใช้เดิมที่ตั้งเซิร์ฟเวอร์ไว้แล้ว ให้ใช้โหมดเซิร์ฟเวอร์ต่อ
       if (!saved.syncMode && saved.syncUrl) saved.syncMode = 'server'
-      return { ...DEFAULT_SETTINGS, ...saved }
+      const merged = { ...DEFAULT_SETTINGS, ...saved }
+      // ถ้าเลือก Luna AI ให้ใช้ URL ล่าสุดเสมอ
+      if (merged.provider === 'luna') merged.baseUrl = LUNA_AI_URL
+      return merged
     }
   } catch {
     /* ignore */
@@ -101,8 +121,9 @@ export function useSettings(): Settings {
   )
 }
 
-export function isMock(s: Settings = current) {
-  return s.provider === 'mock' || !s.baseUrl
+/** ใช้ Luna AI ในตัว */
+export function isLunaAI(s: Settings = current) {
+  return s.provider === 'luna'
 }
 
 export function syncConfigured(s: Settings = current) {

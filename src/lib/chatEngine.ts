@@ -73,7 +73,6 @@ async function respond(chatId: string) {
         emit()
       },
       controller.signal,
-      { character },
     )
   } catch (e) {
     if (controller.signal.aborted) content = st.text
