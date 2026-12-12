@@ -87,6 +87,17 @@ function clampMessages(raw: unknown): Msg[] | string {
     msgs.push({ role, content })
   }
   if (!msgs.some((m) => m.role === 'user')) return 'ไม่พบข้อความของผู้ใช้'
+  // บางโมเดล (เช่น SEA-LION) ไม่รับบทสนทนาที่ข้อความแรกที่ไม่ใช่ system เป็น assistant (คำทักทายของตัวละคร)
+  // → ย้ายคำทักทายไปต่อท้าย system prompt แทน
+  const firstConv = msgs.findIndex((m) => m.role !== 'system')
+  if (firstConv >= 0 && msgs[firstConv].role === 'assistant') {
+    const leading: string[] = []
+    while (firstConv < msgs.length && msgs[firstConv].role === 'assistant') leading.push(msgs.splice(firstConv, 1)[0].content)
+    const note = `คำทักทายที่คุณพูดกับผู้ใช้ตอนเริ่มแชท: "${leading.join(' ')}"`
+    const lastSys = msgs.map((m) => m.role).lastIndexOf('system')
+    if (lastSys >= 0) msgs[lastSys] = { role: 'system', content: msgs[lastSys].content + '\n\n' + note }
+    else msgs.unshift({ role: 'system', content: note })
+  }
   // จำกัดจำนวน: เก็บ system ไว้ + ข้อความล่าสุด
   let kept = msgs
   if (kept.length > LIMITS.maxMessages) {

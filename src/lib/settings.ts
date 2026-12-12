@@ -93,6 +93,11 @@ function load(): Settings {
       const merged = { ...DEFAULT_SETTINGS, ...saved }
       // ถ้าเลือก Luna AI ให้ใช้ URL ล่าสุดเสมอ
       if (merged.provider === 'luna') merged.baseUrl = LUNA_AI_URL
+      try {
+        localStorage.setItem(KEY, JSON.stringify(merged))
+      } catch {
+        /* ignore */
+      }
       return merged
     }
   } catch {
